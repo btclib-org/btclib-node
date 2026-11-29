@@ -203,6 +203,16 @@ _CORE_PLACES = {
 # at bitcoin/bitcoin@f0de87f040, the v32.1 tag; ISS 2571)
 _RAWTR_ARGUMENTS = "rawtr() takes one argument"
 
+# what it refuses an `unused()`, `raw()` or `addr()` of more than one
+# argument with; Core answers `ParseScript`'s own words (ISS 2655).
+# `unused()` of no argument is not this: Core then reads the empty
+# argument as a key, and this leaves bip32_descriptors' message
+_CORE_EXTRA_ARGUMENT = {
+    "unused": "unused(): only one key expected",
+    "raw": "Raw script is not hex",
+    "addr": "Address is not valid",
+}
+
 # `ParsePubkeyInner`'s message for text it reads as no key
 _NO_KEY = "key '...' is not valid"
 
@@ -329,6 +339,19 @@ def _argument(text: str) -> str:
                 return text[:at]
             level -= 1
     return text
+
+
+def _core_extra_argument(message: str) -> str | None:
+    """Return Core's message for a second argument of those functions."""
+    if message.startswith(_RAWTR_ARGUMENTS):
+        return "rawtr(): only one key expected."
+    for name, core in _CORE_EXTRA_ARGUMENT.items():
+        prefix = f"{name}() takes one argument, "
+        if message.startswith(prefix):
+            given = message.removeprefix(prefix).removesuffix(" given")
+            if given.isdigit() and int(given) > 1:
+                return core
+    return None
 
 
 def _core_refusal(expr: str, ctx: str, network: str | None = None) -> str | None:
@@ -996,7 +1019,8 @@ def _parse(node: Node, text: str) -> list[_Source]:
     bip32_descriptors' here, which words it differently, except where it is
     Core's: for a payload holding a character outside
     `_DESCRIPTOR_CHARACTERS`, where `CheckChecksum` reaches that check, for
-    a `rawtr()` of more than one argument, for what `_core_refusal` refuses,
+    a `rawtr()`, `unused()`, `raw()` or `addr()` of more than one argument,
+    for what `_core_refusal` refuses,
     shortened where Core quotes the expression, and where the last two
     paragraphs say. Where ecc refuses a hex key as no point, or
     bip32_descriptors refuses as `_BTCLIB_KEY_REFUSALS` says, the message is
@@ -1068,8 +1092,8 @@ def _parse(node: Node, text: str) -> list[_Source]:
                     _core_refusal(stripped, _TOP, network)
                     or "'...' is not a valid descriptor function"
                 )
-            elif message.startswith(_RAWTR_ARGUMENTS):
-                message = "rawtr(): only one key expected."
+            elif extra := _core_extra_argument(message):
+                message = extra
             elif message.endswith(_NOT_A_FUNCTION) or _MISPLACED.fullmatch(message):
                 message = _core_refusal(stripped, _TOP, network) or message
         raise RpcError(RPCErrorCode.INVALID_ADDRESS_OR_KEY, message) from err

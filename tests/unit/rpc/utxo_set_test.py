@@ -1800,3 +1800,61 @@ def test_a_rawtr_of_more_than_one_argument_carries_no_private_key(
         "rawtr(): only one key expected.",
     )
     assert_secret_free(caught.value, secrets)
+
+
+@pytest.mark.parametrize(
+    ("descriptor", "message"),
+    [
+        (f"unused({KEY},foo)", "unused(): only one key expected"),
+        ("raw(51,52)", "Raw script is not hex"),
+        (f"addr({ADDR},foo)", "Address is not valid"),
+    ],
+    ids=["unused", "raw", "addr"],
+)
+def test_unused_raw_or_addr_of_more_than_one_argument_answers_core_s_message(
+    node: Node, descriptor: str, message: str
+) -> None:
+    """ISS 2655: `ParseScript` answers each in its own words.
+
+    `unused()` reads exactly one key. `raw()` and `addr()` take the
+    argument whole, so a comma makes the script not hex and the address
+    not valid.
+    """
+    assert refusal(node, "start", [descriptor]) == (-5, message)
+
+
+@pytest.mark.parametrize(
+    ("arguments", "secrets"),
+    [
+        (f"{TPRV},foo", [TPRV]),
+        (f"{X_ONLY},{TPRV}", [TPRV]),
+        (f"{REGTEST_WIF},foo", [REGTEST_WIF, LEAK_HEX]),
+        (f"{X_ONLY},{REGTEST_WIF}", [REGTEST_WIF, LEAK_HEX]),
+    ],
+)
+def test_an_unused_of_more_than_one_argument_carries_no_private_key(
+    node: Node, arguments: str, secrets: list[str]
+) -> None:
+    """Section 7's *A refusal carries no secret*: Core reads no key."""
+    with pytest.raises(RpcError) as caught:
+        scan(node, f"unused({arguments})")
+    assert (int(caught.value.code), caught.value.message) == (
+        -5,
+        "unused(): only one key expected",
+    )
+    assert_secret_free(caught.value, secrets)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "unused() takes one argument, 0 given",
+        "raw() takes one argument, 0 given",
+        "addr() takes one argument, 0 given",
+    ],
+)
+def test_a_zero_argument_unused_raw_or_addr_message_is_not_remapped(
+    message: str,
+) -> None:
+    """ISS 2655: Core reads an empty argument; the parser's 0-given stays."""
+    assert utxo_set._core_extra_argument(message) is None
