@@ -48,6 +48,8 @@ from btclib_node.config import (
     DEFAULT_FULL_RELAY_INBOUND_PCT,
     DEFAULT_MAX_PEER_CONNECTIONS,
     BindAddress,
+    masked_address,
+    masked_permissioned_address,
 )
 from btclib_node.constants import (
     DEFAULT_MAXRECEIVEBUFFER,
@@ -2573,6 +2575,26 @@ def test_a_key_given_as_a_bind_is_not_in_the_family_refusal(
     )
     assert not manager.listening.is_set()
     assert_secret_free(raised.value, [secret])
+
+
+def test_a_permissioned_whitebind_family_refusal_writes_the_address_whole(
+    a_manager: AManagerFactory,
+) -> None:
+    """ISS 2650: a permissioned `-whitebind` holds no key in the names.
+
+    `masked_address` would mask `noban@<onion>:<port>` because it does not
+    read the `@`. `masked_permissioned_address` keeps the value whole, so
+    the family refusal writes the address as Core writes it.
+    """
+    onion = f"{an_onion_host()}:8333"
+    value = f"noban@{onion}"
+    assert masked_address(value) == "'...'"
+    assert masked_permissioned_address(value) is None
+    manager = a_manager(whitebind=[value])
+    with pytest.raises(OSError, match="Bind address family") as raised:
+        manager._bind()
+    assert str(raised.value) == f"Bind address family for {onion} not supported"
+    assert not manager.listening.is_set()
 
 
 def test_a_manager_whose_bind_names_nothing_ends_like_a_failed_bind(

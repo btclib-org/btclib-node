@@ -49,6 +49,7 @@ from btclib_node.config import (
     lookup_host_port,
     lookup_service,
     masked_address,
+    masked_permissioned_address,
     parse_bind,
     parse_whitebind,
     service_text,
@@ -4395,11 +4396,20 @@ def _shown_listen_address(
     `src/net.cpp:3396`, at bitcoin/bitcoin@f0de87f040, the v32.1 tag),
     which writes an I2P host's label in lowercase base32: one that is a
     key is then a key written back. This writes the address whole only
-    where `masked_address` keeps the value whole, and `'...'` and the
-    value's position otherwise, as the RPC bind lines of `rpc.manager` do
-    for ISS 2566 (SECURITY.md, "Where this node departs from Bitcoin Core",
-    ISS 2573).
+    where `masked_address` keeps a `-bind` value whole, or
+    `masked_permissioned_address` a `-whitebind` value, and `'...'` and
+    the value's position otherwise, as the RPC bind lines of `rpc.manager`
+    do for ISS 2566 (SECURITY.md, "Where this node departs from Bitcoin
+    Core", ISS 2573).
     """
-    if masked_address(value) is None:
+    # a `-whitebind` value may name permissions before `@`, which
+    # `masked_address` does not read, so a permissioned address that holds
+    # no key was written `'...'` (issue #2650)
+    measure = (
+        masked_permissioned_address
+        if isinstance(address, WhitebindAddress)
+        else masked_address
+    )
+    if measure(value) is None:
         return service_text(address.host, address.port)
     return f"'...' (value {position} of -{option})"
