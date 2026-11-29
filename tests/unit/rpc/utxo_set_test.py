@@ -1800,3 +1800,40 @@ def test_a_rawtr_of_more_than_one_argument_carries_no_private_key(
         "rawtr(): only one key expected.",
     )
     assert_secret_free(caught.value, secrets)
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        (KEY, LONG_LEAF),
+        ("foo", "'foo' is not a valid descriptor function"),
+    ],
+    ids=["bare-key", "short-word"],
+)
+def test_a_long_top_level_expression_is_written_short(
+    node: Node, text: str, message: str
+) -> None:
+    """ISS 2652: Core quotes the expression, which may be a key.
+
+    A short word keeps Core's quote. A longer expression, a bare key
+    among them, is written `'...'`.
+    """
+    assert refusal(node, "start", [text]) == (-5, message)
+
+
+@pytest.mark.parametrize(
+    ("text", "secrets"),
+    [
+        (TPRV, [TPRV]),
+        (REGTEST_WIF, [REGTEST_WIF, LEAK_HEX]),
+        (LEAK_WIF, [LEAK_WIF, LEAK_HEX]),
+    ],
+)
+def test_a_long_top_level_refusal_carries_no_private_key(
+    node: Node, text: str, secrets: list[str]
+) -> None:
+    """Section 7's *A refusal carries no secret*: the expression is `...`."""
+    with pytest.raises(RpcError) as caught:
+        scan(node, text)
+    assert (int(caught.value.code), caught.value.message) == (-5, LONG_LEAF)
+    assert_secret_free(caught.value, secrets)
