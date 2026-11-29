@@ -165,6 +165,10 @@ _BTCLIB_KEY_REFUSALS = (
 # expression no function reads with
 _NOT_A_FUNCTION = "is not a valid descriptor function"
 
+# bip32_descriptors' refusal of a top-level expression no function reads,
+# once it is too long to quote (`_not_a_function`; ISS 2652)
+_TOP_LEVEL_PLACEHOLDER = "top-level expression is not a valid descriptor function"
+
 # bip32_descriptors' refusal of a `tr()` leaf no function reads, where the
 # leaf is too long for it to quote, its arguments written `(...)`. It
 # quotes a shorter one, as `'foo'`, and that message ends with
@@ -416,6 +420,20 @@ def _quoted(name: str, tail: str) -> str:
     if _PATH.fullmatch(tail) is None or not _fits(tail):
         tail = "..."
     return f"'{name}(...){tail}'"
+
+
+def _top_level_not_a_function(message: str) -> str:
+    """Return Core's quote of a top-level expression no function reads.
+
+    Core quotes the expression whole (`ParseScript` at
+    `src/script/descriptor.cpp:2794`, bitcoin/bitcoin@f0de87f040, the
+    v32.1 tag). The expression may be a key, so a long one is written
+    `'...'` (SECURITY.md, "Where this node departs from Bitcoin Core",
+    ISS 2554, ISS 2652).
+    """
+    if message == _TOP_LEVEL_PLACEHOLDER:
+        return "'...' is not a valid descriptor function"
+    return message
 
 
 def _refuses_key(err: BTClibException | EccException) -> bool:
@@ -1003,7 +1021,9 @@ def _parse(node: Node, text: str) -> list[_Source]:
     that of whichever of `_invalid_key_refusal` and `_core_refusal` Core
     meets first in `text`. Where bip32_descriptors refuses an expression no
     function reads, or a function where it reads none, the message is
-    `_core_refusal`'s where it has one: `_invalid_key_refusal` reads on past
+    `_core_refusal`'s where it has one, and `'...' is not a valid
+    descriptor function` where it is a long top-level expression (ISS
+    2652): `_invalid_key_refusal` reads on past
     such an expression, to keys Core does not reach. bip32_descriptors
     checks a key's network only once it has read the whole descriptor, so a
     later refusal it raises comes first, where Core refuses the key. Unless
@@ -1071,7 +1091,9 @@ def _parse(node: Node, text: str) -> list[_Source]:
             elif message.startswith(_RAWTR_ARGUMENTS):
                 message = "rawtr(): only one key expected."
             elif message.endswith(_NOT_A_FUNCTION) or _MISPLACED.fullmatch(message):
-                message = _core_refusal(stripped, _TOP, network) or message
+                message = _core_refusal(
+                    stripped, _TOP, network
+                ) or _top_level_not_a_function(message)
         raise RpcError(RPCErrorCode.INVALID_ADDRESS_OR_KEY, message) from err
     if refusal := _core_refusal(stripped, _TOP):
         raise RpcError(RPCErrorCode.INVALID_ADDRESS_OR_KEY, refusal)
