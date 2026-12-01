@@ -439,24 +439,30 @@ def _parse_json_int(text: str) -> int | _LongJsonInt:
 _INTEGER = re.compile("-?[0-9]+")
 
 
-def _from_univalue(value: Json) -> Any:  # noqa: ANN401
-    """Return `value` in the shapes this module reads.
+def _read_value(value: Json) -> Any:  # noqa: ANN401
+    """Return `value` as the one level this module reads it.
 
-    `read_json` answers `settings_file`'s, and `_read` below reads
-    UniValue's as `json.loads` gave them: an object as a `_JsonObject`, and
-    a number as an `int` where `getInt` reads one. A number it refuses, a
-    fractional one or one past an int64, becomes a `_LongJsonInt`, which is
-    neither `int` nor `str`, so `_json_int` and the `address` check refuse
-    it as `getInt` and `get_str` do.
+    `read_json` answers `settings_file`'s shapes, and `_read` below reads
+    UniValue's as `json.loads` gave them, a number as an `int` where
+    `getInt` reads one. A number it refuses, a fractional one or one past
+    an int64, becomes a `_LongJsonInt`, which is neither `int` nor `str`,
+    so `_json_int` and the `address` check refuse it as `getInt` and
+    `get_str` do. An array or an object is answered as it is: nothing below
+    an entry is read, and following every value down would recurse as deep
+    as the file nests, which `MAX_JSON_DEPTH` bounds at 512 and the stack
+    may not hold.
     """
     if isinstance(value, Number):
         text = str(value)
         return _parse_json_int(text) if _INTEGER.fullmatch(text) else _LongJsonInt(text)
-    if isinstance(value, Object):
-        return _JsonObject((key, _from_univalue(item)) for key, item in value.pairs)
-    if isinstance(value, list):
-        return [_from_univalue(item) for item in value]
     return value
+
+
+def _entry_pairs(value: Json) -> _JsonObject | None:
+    """Return an entry's pairs where `value` is an object, else `None`."""
+    if not isinstance(value, Object):
+        return None
+    return _JsonObject((key, _read_value(item)) for key, item in value.pairs)
 
 
 def _json_int(entry: _JsonObject, key: str, bits: int) -> int:
@@ -529,22 +535,24 @@ class BanMan:
         value = read_json(path.read_bytes())
         if not isinstance(value, Object):
             raise _BanlistError(path)
-        settings = cast("_JsonObject", _from_univalue(value))
         # `ReadSettings` refuses a top-level key the file holds twice
-        keys = [key for key, _ in settings]
+        keys = [key for key, _ in value.pairs]
         if len(set(keys)) != len(keys):
             raise _BanlistError(keys)
-        entries = settings.get(_JSON_KEY)
+        held = next((item for key, item in value.pairs if key == _JSON_KEY), None)
         # UniValue's `getValues` answers an object's values as well as
         # an array's, and throws for anything else
-        if isinstance(entries, _JsonObject):
-            entries = [value for _, value in entries]
-        elif not isinstance(entries, list):
+        if isinstance(held, Object):
+            entries: list[Json] = [item for _, item in held.pairs]
+        elif isinstance(held, list):
+            entries = held
+        else:
             raise _BanlistError(_JSON_KEY)
         banned: dict[Subnet, BanEntry] = {}
-        for entry in entries:
-            if not isinstance(entry, _JsonObject):
-                raise _BanlistError(entry)
+        for item in entries:
+            entry = _entry_pairs(item)
+            if entry is None:
+                raise _BanlistError(item)
             version = _json_int(entry, "version", 32)
             if version != _BAN_ENTRY_VERSION:
                 self.logger.info(
