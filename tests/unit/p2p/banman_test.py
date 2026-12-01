@@ -595,6 +595,40 @@ def test_a_banlist_holding_utf_8_the_filter_reads_keeps_its_bans(
     ]
 
 
+@pytest.mark.parametrize(
+    "shape",
+    [
+        pytest.param("entry", id="an-entry"),
+        pytest.param("address", id="an-address"),
+    ],
+)
+def test_a_deeply_nested_refusal_remakes_the_list_and_does_not_raise(
+    tmp_path: Path, shape: str
+) -> None:
+    """ISS 2635: a refusal names the kind, so logging it cannot recurse.
+
+    `_load` logs the refusal it caught, and a refusal holding a value nested
+    as deep as `MAX_JSON_DEPTH` allows would walk that many `__repr__` frames
+    against a recursion limit of 1000. `RecursionError` is not a `ValueError`,
+    so `_load` would not catch it and `BanMan()` itself would raise, where
+    Core remakes the file.
+    """
+    depth = MAX_JSON_DEPTH - 4
+    nest = '{"a":' * depth + "1" + "}" * depth
+    if shape == "entry":
+        text = '{"banned_nets":[[' + nest + "]]}"
+    else:
+        text = (
+            '{"banned_nets":[{"version":1,"ban_created":1,'
+            f'"banned_until":{_NOW + 1},"address":' + nest + "}]}"
+        )
+    path = tmp_path / "banlist.json"
+    path.write_text(text, encoding="utf-8")
+
+    assert not list(BanMan(path, _LOGGER).banned())
+    assert read(path)["banned_nets"] == []
+
+
 def test_an_entry_core_would_drop_is_dropped(tmp_path: Path) -> None:
     """`BanMapFromJson` skips an unknown version and an unparsable address."""
     path = tmp_path / "banlist.json"

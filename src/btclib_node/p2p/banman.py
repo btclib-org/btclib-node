@@ -33,7 +33,7 @@ from btclib.p2p.addrv2 import BIP155Network, can_addrv1, network_address
 from btclib_node import clock
 from btclib_node.constants import CLIENT_NAME
 from btclib_node.p2p.eviction import _INTERNAL, _TORV2, is_valid
-from btclib_node.settings_file import Json, Number, Object, read_json
+from btclib_node.settings_file import Json, Number, Object, read_json, type_name
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -409,6 +409,25 @@ class _BanlistError(ValueError):
     """`banlist.json` is not what `CBanDB::Read` accepts."""
 
 
+def _named(value: object) -> str:
+    """Name a value's kind, for a refusal that must not carry the value.
+
+    `_load` logs the refusal, so formatting it walks whatever it holds. A
+    value nested as deep as `MAX_JSON_DEPTH` allows recurses through that many
+    `__repr__` frames, and a `RecursionError` is not a `ValueError`, so
+    `_load` would not catch it and `BanMan()` itself would raise where the
+    file should simply be remade. The kind is also all a reader needs: the
+    file is on disk if anyone wants to look at it.
+    """
+    if isinstance(value, bool):
+        return "bool"
+    if isinstance(value, (int, _LongJsonInt)):
+        return "number"
+    if isinstance(value, (Object, Number, str, list)) or value is None:
+        return type_name(cast("Json", value))
+    return type(value).__name__
+
+
 class _JsonObject(list[tuple[str, Any]]):
     """A JSON object as UniValue holds one: its pairs, duplicates kept."""
 
@@ -552,7 +571,7 @@ class BanMan:
         for item in entries:
             entry = _entry_pairs(item)
             if entry is None:
-                raise _BanlistError(item)
+                raise _BanlistError(_named(item))
             version = _json_int(entry, "version", 32)
             if version != _BAN_ENTRY_VERSION:
                 self.logger.info(
@@ -561,7 +580,7 @@ class BanMan:
                 continue
             address = entry.get("address")
             if not isinstance(address, str):
-                raise _BanlistError(address)
+                raise _BanlistError(_named(address))
             subnet = lookup_subnet(address)
             if subnet is None:
                 self.logger.info(
