@@ -21,6 +21,7 @@ not have.
 
 import hashlib
 import json
+import re
 import socket
 import threading
 from dataclasses import dataclass, field
@@ -32,7 +33,7 @@ from btclib.p2p.addrv2 import BIP155Network, can_addrv1, network_address
 from btclib_node import clock
 from btclib_node.constants import CLIENT_NAME
 from btclib_node.p2p.eviction import _INTERNAL, _TORV2, is_valid
-from btclib_node.rpc.jsonrpc import _no_constant, _refuse_past_max_depth
+from btclib_node.settings_file import Json, Number, Object, read_json
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -434,6 +435,30 @@ def _parse_json_int(text: str) -> int | _LongJsonInt:
     return int(text)
 
 
+# a JSON number `getInt` reads: an optional sign, then digits
+_INTEGER = re.compile("-?[0-9]+")
+
+
+def _from_univalue(value: Json) -> Any:  # noqa: ANN401
+    """Return `value` in the shapes this module reads.
+
+    `read_json` answers `settings_file`'s, and `_read` below reads
+    UniValue's as `json.loads` gave them: an object as a `_JsonObject`, and
+    a number as an `int` where `getInt` reads one. A number it refuses, a
+    fractional one or one past an int64, becomes a `_LongJsonInt`, which is
+    neither `int` nor `str`, so `_json_int` and the `address` check refuse
+    it as `getInt` and `get_str` do.
+    """
+    if isinstance(value, Number):
+        text = str(value)
+        return _parse_json_int(text) if _INTEGER.fullmatch(text) else _LongJsonInt(text)
+    if isinstance(value, Object):
+        return _JsonObject((key, _from_univalue(item)) for key, item in value.pairs)
+    if isinstance(value, list):
+        return [_from_univalue(item) for item in value]
+    return value
+
+
 def _json_int(entry: _JsonObject, key: str, bits: int) -> int:
     """UniValue's `getInt` of `entry[key]`: an integer within `bits` signed."""
     value = entry.get(key)
@@ -491,26 +516,20 @@ class BanMan:
             self._sweep()
 
     def _read(self, path: Path) -> dict[Subnet, BanEntry]:
-        """Core's `CBanDB::Read` and `BanMapFromJson`.
+        r"""Core's `CBanDB::Read` and `BanMapFromJson`.
 
-        A file with more than `MAX_JSON_DEPTH` arrays and objects open at
-        once is refused, as `UniValue::read` refuses it, before
-        `json.loads` reads it: `json.loads` raises `RecursionError`, which
-        is not a `ValueError`, on a file nested deeper than the stack
-        holds.
+        `CBanDB::Read` reads the file with `common::ReadSettings`, so it
+        is read here through `read_json`, the same port that reads
+        `settings.json`, and refused and accepted where Core refuses and
+        accepts it: more than `MAX_JSON_DEPTH` arrays and objects open at
+        once, `NaN` and the infinities, a lone `-`, and a string's UTF-8
+        and `\u` escapes as `JSONUTF8StringFilter` reads them, an overlong
+        form accepted and a lone surrogate half refused.
         """
-        text = path.read_text(encoding="utf-8")
-        _refuse_past_max_depth(text)
-        settings = json.loads(
-            text,
-            object_pairs_hook=_JsonObject,
-            parse_int=_parse_json_int,
-            # `UniValue::read` refuses `NaN` and the infinities, which
-            # `json.loads` would otherwise read as floats
-            parse_constant=_no_constant,
-        )
-        if not isinstance(settings, _JsonObject):
+        value = read_json(path.read_bytes())
+        if not isinstance(value, Object):
             raise _BanlistError(path)
+        settings = cast("_JsonObject", _from_univalue(value))
         # `ReadSettings` refuses a top-level key the file holds twice
         keys = [key for key, _ in settings]
         if len(set(keys)) != len(keys):

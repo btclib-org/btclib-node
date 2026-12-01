@@ -541,6 +541,60 @@ def test_a_banlist_holding_a_json_constant_is_recreated_empty(
     assert read(path)["banned_nets"] == []
 
 
+@pytest.mark.parametrize("escape", ["ud800", "udc00"])
+def test_a_banlist_holding_a_lone_surrogate_escape_is_recreated_empty(
+    tmp_path: Path, escape: str
+) -> None:
+    """ISS 2635: `JSONUTF8StringFilter` refuses a lone surrogate half.
+
+    `CBanDB::Read` reads the file with `common::ReadSettings`, whose
+    `UniValue::read` passes every string through the filter, so the file is
+    refused and the list remade. Read from the filter's source
+    (`src/univalue/include/univalue_utffilter.h`, at
+    bitcoin/bitcoin@f0de87f040, the v32.1 tag); bitcoind was not run.
+    """
+    path = tmp_path / "banlist.json"
+    path.write_text(
+        '{"banned_nets":[{"version":1,"ban_created":1,'
+        f'"banned_until":{_NOW + 1},"address":"1.2.3.4/32"}}],"x":"\\{escape}"}}',
+        encoding="utf-8",
+    )
+
+    assert not list(BanMan(path, _LOGGER).banned())
+    assert read(path)["banned_nets"] == []
+
+
+@pytest.mark.parametrize(
+    "utf8",
+    [
+        pytest.param(b"\xc0\x80", id="an-overlong-form"),
+        pytest.param(b"\xed\xa0\xbd\xed\xb8\x80", id="a-surrogate-pair"),
+    ],
+)
+def test_a_banlist_holding_utf_8_the_filter_reads_keeps_its_bans(
+    tmp_path: Path, utf8: bytes
+) -> None:
+    """ISS 2635: the filter decodes UTF-8 without the checks a decoder makes.
+
+    `C0 80` is U+0000 to it and `ED A0 BD ED B8 80` is U+1F600, so the file
+    is read and the ban kept, where reading the file as UTF-8 text refused
+    both and the list was remade. Same source and sha as above; bitcoind
+    was not run.
+    """
+    path = tmp_path / "banlist.json"
+    path.write_bytes(
+        b'{"banned_nets":[{"version":1,"ban_created":1,"banned_until":'
+        + str(_NOW + 1).encode()
+        + b',"address":"1.2.3.4/32"}],"x":"'
+        + utf8
+        + b'"}'
+    )
+
+    assert [str(subnet) for subnet, _ in BanMan(path, _LOGGER).banned()] == [
+        "1.2.3.4/32"
+    ]
+
+
 def test_an_entry_core_would_drop_is_dropped(tmp_path: Path) -> None:
     """`BanMapFromJson` skips an unknown version and an unparsable address."""
     path = tmp_path / "banlist.json"

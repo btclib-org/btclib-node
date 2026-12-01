@@ -47,6 +47,7 @@ __all__ = [
     "Json",
     "Number",
     "Object",
+    "read_json",
     "read_settings",
     "type_name",
     "write_json",
@@ -410,6 +411,19 @@ def write_json(value: Json, *, indent: int = 0) -> str:
     out: list[str] = []
     _write(value, indent, 1, out)
     return "".join(out)
+
+
+def read_json(data: bytes) -> Json:
+    """Return the JSON value `data` holds, as UniValue's `read` reads it.
+
+    The bytes are decoded one character to the byte, as `read_settings`
+    decodes the file it reads, so a string's UTF-8 is read by UniValue's own
+    `JSONUTF8StringFilter` rather than by a decoder: this module's docstring
+    says what that accepts and refuses. Raises `ValueError` where
+    `UniValue::read` returns `false`, more than `MAX_JSON_DEPTH` arrays and
+    objects open at once among the reasons.
+    """
+    return _parse(data.decode("latin-1"))
 
 
 def read_settings(
