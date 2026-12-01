@@ -27,7 +27,7 @@ import logging
 import os
 import socket
 from ipaddress import IPv4Address, IPv6Address, ip_address
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 import pytest
 from btclib.p2p.addrv2 import BIP155Network, NetworkAddressV2
@@ -596,6 +596,25 @@ def test_a_banlist_holding_utf_8_the_filter_reads_keeps_its_bans(
     ]
 
 
+class _RecordingHandler(logging.Handler):
+    """A handler that keeps every record it is given, for a test to read.
+
+    `caplog` sees nothing `Logger` emits, it never being looked up through
+    `logging.getLogger`, so a test that has to read a log line attaches one of
+    these instead. The same reason `init_test.py` carries one.
+    """
+
+    def __init__(self) -> None:
+        """Start with no records."""
+        super().__init__()
+        self.records: list[logging.LogRecord] = []
+
+    @override
+    def emit(self, record: logging.LogRecord) -> None:
+        """Keep `record`."""
+        self.records.append(record)
+
+
 @pytest.mark.parametrize(
     ("entry", "named"),
     [
@@ -607,19 +626,27 @@ def test_a_banlist_holding_utf_8_the_filter_reads_keeps_its_bans(
     ],
 )
 def test_an_entry_of_another_type_is_refused_by_its_kind(
-    tmp_path: Path, entry: str, named: str, caplog: pytest.LogCaptureFixture
+    tmp_path: Path, entry: str, named: str
 ) -> None:
     """ISS 2635: the refusal names the kind, and `_named` covers every shape.
 
     `BanMapFromJson` refuses an entry that is not an object. The kind is what
-    the log line carries, so each shape `_read_value` can leave is named here.
+    the log line carries, so each shape `_read_value` can leave is named here,
+    and the line is read back: a case that only counted the refusal would pass
+    just as well if every shape were named the same.
     """
     path = tmp_path / "banlist.json"
     path.write_text(f'{{"banned_nets":[{entry}]}}', encoding="utf-8")
 
-    with caplog.at_level(logging.WARNING):
+    handler = _RecordingHandler()
+    _LOGGER.addHandler(handler)
+    try:
         assert not list(BanMan(path, _LOGGER).banned())
+    finally:
+        _LOGGER.removeHandler(handler)
 
+    said = [record.getMessage() for record in handler.records]
+    assert any(message.endswith(f": {named}") for message in said), said
     assert read(path)["banned_nets"] == []
 
 
