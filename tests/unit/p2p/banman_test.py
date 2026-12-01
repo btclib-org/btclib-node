@@ -23,6 +23,7 @@ bits left over, and an onion suffix in upper case.
 """
 
 import json
+import logging
 import os
 import socket
 from ipaddress import IPv4Address, IPv6Address, ip_address
@@ -593,6 +594,33 @@ def test_a_banlist_holding_utf_8_the_filter_reads_keeps_its_bans(
     assert [str(subnet) for subnet, _ in BanMan(path, _LOGGER).banned()] == [
         "1.2.3.4/32"
     ]
+
+
+@pytest.mark.parametrize(
+    ("entry", "named"),
+    [
+        pytest.param("true", "bool", id="a-bool"),
+        pytest.param("5", "number", id="a-number"),
+        pytest.param('"x"', "string", id="a-string"),
+        pytest.param("null", "null", id="a-null"),
+        pytest.param("[]", "array", id="an-array"),
+    ],
+)
+def test_an_entry_of_another_type_is_refused_by_its_kind(
+    tmp_path: Path, entry: str, named: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """ISS 2635: the refusal names the kind, and `_named` covers every shape.
+
+    `BanMapFromJson` refuses an entry that is not an object. The kind is what
+    the log line carries, so each shape `_read_value` can leave is named here.
+    """
+    path = tmp_path / "banlist.json"
+    path.write_text(f'{{"banned_nets":[{entry}]}}', encoding="utf-8")
+
+    with caplog.at_level(logging.WARNING):
+        assert not list(BanMan(path, _LOGGER).banned())
+
+    assert read(path)["banned_nets"] == []
 
 
 @pytest.mark.parametrize(

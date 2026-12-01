@@ -419,13 +419,15 @@ def _named(value: object) -> str:
     file should simply be remade. The kind is also all a reader needs: the
     file is on disk if anyone wants to look at it.
     """
+    # `bool` first: it is an `int` to `isinstance`, and UniValue names it
+    # apart. `_read_value` leaves an integer as an `int` or a `_LongJsonInt`,
+    # which `type_name` does not take; everything else it leaves is a shape
+    # `type_name` names.
     if isinstance(value, bool):
         return "bool"
     if isinstance(value, (int, _LongJsonInt)):
         return "number"
-    if isinstance(value, (Object, Number, str, list)) or value is None:
-        return type_name(cast("Json", value))
-    return type(value).__name__
+    return type_name(cast("Json", value))
 
 
 class _JsonObject(list[tuple[str, Any]]):
