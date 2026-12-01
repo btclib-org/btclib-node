@@ -21,6 +21,7 @@ not have.
 
 import hashlib
 import json
+import re
 import socket
 import threading
 from dataclasses import dataclass, field
@@ -32,7 +33,7 @@ from btclib.p2p.addrv2 import BIP155Network, can_addrv1, network_address
 from btclib_node import clock
 from btclib_node.constants import CLIENT_NAME
 from btclib_node.p2p.eviction import _INTERNAL, _TORV2, is_valid
-from btclib_node.rpc.jsonrpc import _no_constant, _refuse_past_max_depth
+from btclib_node.settings_file import Json, Number, Object, read_json, type_name
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -408,6 +409,27 @@ class _BanlistError(ValueError):
     """`banlist.json` is not what `CBanDB::Read` accepts."""
 
 
+def _named(value: object) -> str:
+    """Name a value's kind, for a refusal that must not carry the value.
+
+    `_load` logs the refusal, so formatting it walks whatever it holds. A
+    value nested as deep as `MAX_JSON_DEPTH` allows recurses through that many
+    `__repr__` frames, and a `RecursionError` is not a `ValueError`, so
+    `_load` would not catch it and `BanMan()` itself would raise where the
+    file should simply be remade. The kind is also all a reader needs: the
+    file is on disk if anyone wants to look at it.
+    """
+    # `bool` first: it is an `int` to `isinstance`, and UniValue names it
+    # apart. `_read_value` leaves an integer as an `int` or a `_LongJsonInt`,
+    # which `type_name` does not take; everything else it leaves is a shape
+    # `type_name` names.
+    if isinstance(value, bool):
+        return "bool"
+    if isinstance(value, (int, _LongJsonInt)):
+        return "number"
+    return type_name(cast("Json", value))
+
+
 class _JsonObject(list[tuple[str, Any]]):
     """A JSON object as UniValue holds one: its pairs, duplicates kept."""
 
@@ -432,6 +454,36 @@ def _parse_json_int(text: str) -> int | _LongJsonInt:
     if len(text.removeprefix("-")) > len(str(_INT64_END)):
         return _LongJsonInt(text)
     return int(text)
+
+
+# a JSON number `getInt` reads: an optional sign, then digits
+_INTEGER = re.compile("-?[0-9]+")
+
+
+def _read_value(value: Json) -> Any:  # noqa: ANN401
+    """Return `value` as the one level this module reads it.
+
+    `read_json` answers `settings_file`'s shapes, and `_read` below reads
+    UniValue's as `json.loads` gave them, a number as an `int` where
+    `getInt` reads one. A number it refuses, a fractional one or one past
+    an int64, becomes a `_LongJsonInt`, which is neither `int` nor `str`,
+    so `_json_int` and the `address` check refuse it as `getInt` and
+    `get_str` do. An array or an object is answered as it is: nothing below
+    an entry is read, and following every value down would recurse as deep
+    as the file nests, which `MAX_JSON_DEPTH` bounds at 512 and the stack
+    may not hold.
+    """
+    if isinstance(value, Number):
+        text = str(value)
+        return _parse_json_int(text) if _INTEGER.fullmatch(text) else _LongJsonInt(text)
+    return value
+
+
+def _entry_pairs(value: Json) -> _JsonObject | None:
+    """Return an entry's pairs where `value` is an object, else `None`."""
+    if not isinstance(value, Object):
+        return None
+    return _JsonObject((key, _read_value(item)) for key, item in value.pairs)
 
 
 def _json_int(entry: _JsonObject, key: str, bits: int) -> int:
@@ -491,41 +543,37 @@ class BanMan:
             self._sweep()
 
     def _read(self, path: Path) -> dict[Subnet, BanEntry]:
-        """Core's `CBanDB::Read` and `BanMapFromJson`.
+        r"""Core's `CBanDB::Read` and `BanMapFromJson`.
 
-        A file with more than `MAX_JSON_DEPTH` arrays and objects open at
-        once is refused, as `UniValue::read` refuses it, before
-        `json.loads` reads it: `json.loads` raises `RecursionError`, which
-        is not a `ValueError`, on a file nested deeper than the stack
-        holds.
+        `CBanDB::Read` reads the file with `common::ReadSettings`, so it
+        is read here through `read_json`, the same port that reads
+        `settings.json`, and refused and accepted where Core refuses and
+        accepts it: more than `MAX_JSON_DEPTH` arrays and objects open at
+        once, `NaN` and the infinities, a lone `-`, and a string's UTF-8
+        and `\u` escapes as `JSONUTF8StringFilter` reads them, an overlong
+        form accepted and a lone surrogate half refused.
         """
-        text = path.read_text(encoding="utf-8")
-        _refuse_past_max_depth(text)
-        settings = json.loads(
-            text,
-            object_pairs_hook=_JsonObject,
-            parse_int=_parse_json_int,
-            # `UniValue::read` refuses `NaN` and the infinities, which
-            # `json.loads` would otherwise read as floats
-            parse_constant=_no_constant,
-        )
-        if not isinstance(settings, _JsonObject):
+        value = read_json(path.read_bytes())
+        if not isinstance(value, Object):
             raise _BanlistError(path)
         # `ReadSettings` refuses a top-level key the file holds twice
-        keys = [key for key, _ in settings]
+        keys = [key for key, _ in value.pairs]
         if len(set(keys)) != len(keys):
             raise _BanlistError(keys)
-        entries = settings.get(_JSON_KEY)
+        held = next((item for key, item in value.pairs if key == _JSON_KEY), None)
         # UniValue's `getValues` answers an object's values as well as
         # an array's, and throws for anything else
-        if isinstance(entries, _JsonObject):
-            entries = [value for _, value in entries]
-        elif not isinstance(entries, list):
+        if isinstance(held, Object):
+            entries: list[Json] = [item for _, item in held.pairs]
+        elif isinstance(held, list):
+            entries = held
+        else:
             raise _BanlistError(_JSON_KEY)
         banned: dict[Subnet, BanEntry] = {}
-        for entry in entries:
-            if not isinstance(entry, _JsonObject):
-                raise _BanlistError(entry)
+        for item in entries:
+            entry = _entry_pairs(item)
+            if entry is None:
+                raise _BanlistError(_named(item))
             version = _json_int(entry, "version", 32)
             if version != _BAN_ENTRY_VERSION:
                 self.logger.info(
@@ -534,7 +582,7 @@ class BanMan:
                 continue
             address = entry.get("address")
             if not isinstance(address, str):
-                raise _BanlistError(address)
+                raise _BanlistError(_named(address))
             subnet = lookup_subnet(address)
             if subnet is None:
                 self.logger.info(
