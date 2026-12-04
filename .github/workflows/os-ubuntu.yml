@@ -9,12 +9,12 @@ name: os-ubuntu
 # One axis, and it is the image. The sibling repositories that carry
 # this workflow sweep interpreter against image; here the interpreter
 # axis has one value, and that is a decision rather than a matrix left
-# half written. `requires-python` is `>=3.14` because an application
-# takes the newest interpreter its dependencies allow, which is what
-# issue #507 settled, so the axis has nothing else to hold and a second
+# half written. The package claims one interpreter, the 3.14 that
+# `.python-version` pins and `requires-python` floors, and issue #1053
+# is the move to 3.15, so the axis has nothing else to hold and a second
 # column would schedule a weekly re-run of the cell every pull request
-# already spends. Widening this to the sibling shape means giving
-# that axis versions this package does not claim.
+# already spends. Widening this to the sibling shape means giving that
+# axis versions this package does not claim.
 #
 # What the second image buys is not the pure Python, which is the same
 # on both. pyproject.toml depends on `btclib[secp256k1]`, so a compiled
@@ -29,8 +29,8 @@ name: os-ubuntu
 # where that dependency is argued: RocksDB through `rocksdict`, a
 # compiled extension whose wheel this image selects by architecture the
 # same way (issue #641). What a missing one costs differs. `uv.lock`
-# names wheels for `rocksdict` and no sdist, where the bindings carry
-# one besides their wheels, so an aarch64 build that stops being
+# names wheels for `btclib-rocksdict` and no sdist, where the bindings
+# carry one besides their wheels, so an aarch64 build that stops being
 # published fails this cell at environment sync rather than resolving
 # slower.
 #

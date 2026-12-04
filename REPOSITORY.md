@@ -690,12 +690,9 @@ of its own: the gating `windows-latest` cell runs what one would run
 
 `3.14t`, the interpreter axis's own second cell, runs in `test.yml`'s
 `free-threaded` job, at the same cost as any other cell, and does not
-gate. `rocksdict`, this tree's own store, publishes no wheel and no
-sdist for it
-([issue #723](https://github.com/btclib-org/btclib-node/issues/723)),
-so the job cannot install, and there is no wait to weigh against a
-review. The cell joins the gate, on this section's own rule, once a
-wheel exists.
+gate. `btclib-rocksdict`, the store's dependency, publishes a wheel for
+it, and the cell joins the gate, on this section's own rule, through
+[issue #746](https://github.com/btclib-org/btclib-node/issues/746).
 
 Gating a cell inside `test.yml` takes no change to the ruleset:
 *Required checks on main* above names `test.yml`'s aggregate job, not
