@@ -7480,3 +7480,76 @@ def test_the_rpc_reads_after_maxconnections_wait_for_its_refusal(
         match=f"^{re.escape(message.format(nosuch=_length(f'{tmp_path}/nosuch')))}$",
     ):
         _build(tmp_path, "-regtest", "-listen=0", *args)
+
+
+@pytest.mark.parametrize(
+    "settings",
+    ['{"rpcmaxconnections": [1]}', '{"rpcbind": 1}', '{"server": 1}'],
+    ids=["rpcmaxconnections", "rpcbind", "server"],
+)
+def test_an_rpc_option_core_cannot_read_gives_way_to_the_blocks_directory(
+    tmp_path: Path, settings: str
+) -> None:
+    """ISS 2653, ISS 2654: Core checks the blocks directory first.
+
+    Measured on `bitcoind` v32.1.0 with each in `regtest/settings.json`
+    and `-blocksdir=/nonexistent`: "Specified blocks directory ... does
+    not exist.", as `AppInitParameterInteraction` reads `-rpcbind`,
+    `-rpcmaxconnections` and `-server` at `src/init.cpp:1078-1084`, after
+    the check at `:998` (at bitcoin/bitcoin@f0de87f040, the v32.1 tag).
+    """
+    (tmp_path / "regtest").mkdir()
+    (tmp_path / "regtest" / "settings.json").write_text(settings, encoding="utf-8")
+    nosuch = _length(f"{tmp_path}/nosuch")
+    with pytest.raises(
+        ValueError,
+        match=f"^{re.escape(f'Specified blocks directory {nosuch} does not exist.')}$",
+    ):
+        _build(tmp_path, "-regtest", f"-blocksdir={tmp_path}/nosuch")
+
+
+@pytest.mark.parametrize(
+    ("settings", "argv", "message"),
+    [
+        (
+            '{"rpcmaxconnections": [1]}',
+            ["-maxconnections=-1"],
+            "-maxconnections must be greater or equal than zero",
+        ),
+        (
+            '{"server": 1}',
+            ["-rpcmaxconnections=0"],
+            (
+                "-rpcmaxconnections must be greater than zero. "
+                "Use -server=0 to disable HTTP."
+            ),
+        ),
+        ('{"rpcbind": 1}', ["-rpcmaxconnections=0"], _NUMBER_NOT_STRING),
+        ('{"rpcbind": 1, "rpcmaxconnections": [1]}', [], _NUMBER_NOT_STRING),
+        ('{"server": 1, "rpcmaxconnections": [1]}', [], _ARRAY_NOT_STRING),
+        ('{"server": 1}', [], _NUMBER_NOT_STRING),
+    ],
+    ids=[
+        "rpcmaxconnections-maxconnections",
+        "server-rpcmaxconnections",
+        "rpcbind-rpcmaxconnections",
+        "rpcbind-rpcmaxconnections-array",
+        "server-rpcmaxconnections-array",
+        "server",
+    ],
+)
+def test_an_rpc_option_core_cannot_read_is_refused_in_core_s_order(
+    tmp_path: Path, settings: str, argv: list[str], message: str
+) -> None:
+    """ISS 2653, ISS 2654: each is refused where Core reads it.
+
+    `AppInitParameterInteraction` (`src/init.cpp`, at
+    bitcoin/bitcoin@f0de87f040, the v32.1 tag) refuses a negative
+    `-maxconnections` at `:1065`, then reads `-rpcbind` at `:1078` and
+    `-rpcmaxconnections` at `:1080`, refuses one below one at `:1081`,
+    and reads `-server` at `:1084`. This order was read from the code.
+    """
+    (tmp_path / "regtest").mkdir()
+    (tmp_path / "regtest" / "settings.json").write_text(settings, encoding="utf-8")
+    with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
+        _build(tmp_path, "-regtest", *argv)

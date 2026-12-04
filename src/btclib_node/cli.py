@@ -2967,27 +2967,28 @@ def _get_max_connections(
 
 
 def _get_rpc_options(
-    settings: _Settings, refusal: AppInitExceptionError | None
-) -> tuple[float, list[str], bool]:
+    settings: _Settings,
+) -> tuple[float, list[str], bool, JsonTypeError | None, JsonTypeError | None]:
     """Return `-rpcmaxconnections`, `-rpcbind` and `-server` for `Config`.
 
-    Core reads them at `src/init.cpp:1078-1084`, at
-    bitcoin/bitcoin@f0de87f040, after `GetArg<int>` reads `-maxconnections`
-    at `:1063`. So where `refusal`, that read's, goes to `Config`, a
-    refusal of theirs gives way to their defaults, which `Config` never
-    reads: it raises `refusal` first. Otherwise theirs is raised here,
-    ahead of the refusals `Config` makes, which Core makes first
-    (ISS 2653, ISS 2654).
+    Core reads `-rpcbind`, then `-rpcmaxconnections`, at
+    `src/init.cpp:1078-1080`, at bitcoin/bitcoin@f0de87f040, after the
+    refusals `Config` makes up to the `-maxconnections` one, and reads
+    `-server` at `:1084`, after refusing a `-rpcmaxconnections` below one.
+    So a refusal of the first two is returned beside the defaults, for
+    `Config` to raise ahead of that refusal, and one of `-server` for
+    `Config` to raise after it (ISS 2653, ISS 2654).
     """
     try:
-        rpcmaxconnections = _get_rpcmaxconnections(settings)
         rpcbind = _get_args(settings, "rpcbind")
+        rpcmaxconnections = _get_rpcmaxconnections(settings)
+    except JsonTypeError as error:
+        return DEFAULT_MAX_HTTP_CONNECTIONS, [], True, error, None
+    try:
         server = _get_bool(settings, "server")
-    except JsonTypeError:
-        if refusal is None:
-            raise
-        return DEFAULT_MAX_HTTP_CONNECTIONS, [], True
-    return rpcmaxconnections, rpcbind, server is not False
+    except JsonTypeError as error:
+        return rpcmaxconnections, rpcbind, True, None, error
+    return rpcmaxconnections, rpcbind, server is not False, None, None
 
 
 def _before_lock(argv: Sequence[str]) -> _BeforeLock:
@@ -3045,8 +3046,8 @@ def _before_lock(argv: Sequence[str]) -> _BeforeLock:
         dnsseed = None
     if dnsseed is None:
         dnsseed = not connect and not connect_negated and max_connections_arg > 0
-    rpcmaxconnections, rpcbind, allow_rpc = _get_rpc_options(
-        settings, max_connections_refusal
+    rpcmaxconnections, rpcbind, allow_rpc, rpc_refusal, server_refusal = (
+        _get_rpc_options(settings)
     )
     directories = Config(
         chain=chain_name,
@@ -3059,6 +3060,8 @@ def _before_lock(argv: Sequence[str]) -> _BeforeLock:
         ),
         max_connections_refusal=max_connections_refusal,
         rpcmaxconnections=rpcmaxconnections,
+        rpc_refusal=rpc_refusal,
+        server_refusal=server_refusal,
         # what the file descriptors `Config.__init__` reserves count
         rpcbind=rpcbind,
         allow_rpc=allow_rpc,

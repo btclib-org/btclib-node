@@ -596,15 +596,25 @@ def _cap_max_connections(
     return MAX_PEER_CONNECTIONS, warning
 
 
-def _refuse_rpcmaxconnections(rpcmaxconnections: float) -> int:
+def _refuse_rpcmaxconnections(
+    rpcmaxconnections: float,
+    *,
+    refusal: AppInitExceptionError | None = None,
+    server_refusal: AppInitExceptionError | None = None,
+) -> int:
     """Return `rpcmaxconnections`, refusing it as Core does.
 
     `AppInitParameterInteraction` refuses one below one whatever `-server`
     says (`src/init.cpp:1080-1082`, at bitcoin/bitcoin@f0de87f040, the
     v32.1 tag). `GetArg<int>` throws "JSON integer out of range" first,
     for a `settings.json` number that is not an integer or is past a
-    32-bit `int`, which `cli` hands over for this point.
+    32-bit `int`, which `cli` hands over for this point. First of all is
+    `refusal`, where `cli` hands over its refusal of a `settings.json`
+    `-rpcbind` or `-rpcmaxconnections`, which Core reads at `:1078-1080`;
+    last is `server_refusal`, its refusal of `-server`, read at `:1084`.
     """
+    if refusal is not None:
+        raise refusal
     if (
         not isinstance(rpcmaxconnections, int)
         or not -(2**31) <= rpcmaxconnections < 2**31
@@ -616,6 +626,8 @@ def _refuse_rpcmaxconnections(rpcmaxconnections: float) -> int:
             "Use -server=0 to disable HTTP."
         )
         raise ValueError(err_msg)
+    if server_refusal is not None:
+        raise server_refusal
     return rpcmaxconnections
 
 
@@ -1334,6 +1346,8 @@ class Config:
         max_connections: int = DEFAULT_MAX_PEER_CONNECTIONS,
         max_connections_warnings: Sequence[str] = (),
         max_connections_refusal: AppInitExceptionError | None = None,
+        rpc_refusal: AppInitExceptionError | None = None,
+        server_refusal: AppInitExceptionError | None = None,
         inbound_relay_percent: int = DEFAULT_FULL_RELAY_INBOUND_PCT,
         tx_send_rate: int = DEFAULT_TX_SEND_RATE,
         dnsseed: bool | None = None,
@@ -1450,7 +1464,9 @@ class Config:
         )
         self.inbound_relay_percent = inbound_relay_percent
         self.tx_send_rate = tx_send_rate
-        self.rpcmaxconnections = _refuse_rpcmaxconnections(rpcmaxconnections)
+        self.rpcmaxconnections = _refuse_rpcmaxconnections(
+            rpcmaxconnections, refusal=rpc_refusal, server_refusal=server_refusal
+        )
         self.max_connections, fit_warning = _fit_file_descriptors(
             capped,
             p2p_binds=len(self.bind) + len(self.whitebind),
