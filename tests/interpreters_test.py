@@ -185,11 +185,10 @@ _NAME = re.compile(r'^    name: "?(?P<name>[^"\n]*)"?', re.MULTILINE)
 #
 # A step carrying an `if:` of its own is a narrower thing than either,
 # because the job can conclude without it having run. Two shapes reach
-# that same end and this read separates neither: a step keyed on a
-# prior step's outcome is skipped when `continue-on-error: true`
-# upstream lets that step fail without reddening the job, which is
-# `free-threaded`'s own suite step, its sync failing on every run today
-# (issue #723); and a step keyed on the run's own context is skipped
+# that same end and this read separates neither: a step keyed on a prior
+# step's outcome is skipped when `continue-on-error: true` upstream lets
+# that step fail without reddening the job, which is `free-threaded`'s
+# own suite step; and a step keyed on the run's own context is skipped
 # whenever the context does not hold, which is each of `dist`'s build
 # steps, gated `if: ${{ !inputs.use-signed-dist }}` and so run on a pull
 # request and on a push to `main`, and skipped when release.yml calls
@@ -856,7 +855,7 @@ def test_found_discounts_a_job_whose_only_pytest_step_may_not_run() -> None:
     """A job shaped like `free-threaded` names nothing `_found` trusts.
 
     None of the jobs `test-passed` waits on today are shaped this way --
-    `free-threaded` is, and issue #723 is why it is not among them -- so
+    `free-threaded` is, and issue #746 is where it joins them -- so
     this exercises `_found` on text of its own rather than waiting for
     the gate to grow a job like it.
     """
