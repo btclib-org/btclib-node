@@ -171,6 +171,12 @@ _NOT_A_FUNCTION = "is not a valid descriptor function"
 # `_NOT_A_FUNCTION`
 _TR_LEAF_REFUSAL = "tr() leaf is not a valid descriptor function"
 
+# what bip32_descriptors refuses a draft function's argument's size
+# with, where Core refuses the function before its argument
+# (`src/script/descriptor.cpp`,
+# at bitcoin/bitcoin@f0de87f040, the v32.1 tag; ISS 2656)
+_DIGEST_SIZE = ("160 bits digest expected", "256 bits digest expected")
+
 # bip32_descriptors' refusal of a function written where it reads none
 _MISPLACED = re.compile(
     r"[a-z_]+\(\) is not allowed inside (?:sh\(\)|wsh\(\)|tr\(\)|top level)"
@@ -1004,7 +1010,10 @@ def _parse(node: Node, text: str) -> list[_Source]:
     meets first in `text`. Where bip32_descriptors refuses an expression no
     function reads, or a function where it reads none, the message is
     `_core_refusal`'s where it has one: `_invalid_key_refusal` reads on past
-    such an expression, to keys Core does not reach. bip32_descriptors
+    such an expression, to keys Core does not reach. Where bip32_descriptors
+    refuses a draft function's argument's size, the message is
+    `_core_refusal`'s: Core refuses the function before its argument.
+    bip32_descriptors
     checks a key's network only once it has read the whole descriptor, so a
     later refusal it raises comes first, where Core refuses the key. Unless
     `_invalid_key_refusal` or `_tree_refusal` reads that key, the message is
@@ -1070,7 +1079,11 @@ def _parse(node: Node, text: str) -> list[_Source]:
                 )
             elif message.startswith(_RAWTR_ARGUMENTS):
                 message = "rawtr(): only one key expected."
-            elif message.endswith(_NOT_A_FUNCTION) or _MISPLACED.fullmatch(message):
+            elif (
+                message.endswith(_NOT_A_FUNCTION)
+                or _MISPLACED.fullmatch(message)
+                or message in _DIGEST_SIZE
+            ):
                 message = _core_refusal(stripped, _TOP, network) or message
         raise RpcError(RPCErrorCode.INVALID_ADDRESS_OR_KEY, message) from err
     if refusal := _core_refusal(stripped, _TOP):
