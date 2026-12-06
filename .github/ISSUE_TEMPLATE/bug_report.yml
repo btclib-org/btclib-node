@@ -82,11 +82,15 @@ body:
       description: >
         `python -VV`, the operating system with its architecture, and
         which store is running. A checkout and every PyPI release from
-        2026.9.4 on depend on `rocksdict`, a compiled wheel picked by
-        platform and interpreter --
-        `python -c 'from importlib.metadata import version;
-        print(version("rocksdict"))'`.
-      placeholder: "CPython 3.14.6, Ubuntu 24.04 x86_64, rocksdict 0.3.29"
+        2026.9.4 on import the store's `rocksdict` module from a compiled
+        wheel picked by platform and interpreter, and this names its
+        distribution and version:
+        `python -c 'from importlib.metadata import version,
+        packages_distributions as p;
+        print([(d, version(d)) for d in p()["rocksdict"]])'`.
+      placeholder: >-
+        CPython 3.14.6, Ubuntu 24.04 x86_64,
+        [('btclib-rocksdict', '<version>')]
     validations:
       required: true
 
