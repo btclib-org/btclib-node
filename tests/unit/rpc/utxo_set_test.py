@@ -693,6 +693,32 @@ def test_what_core_does_not_read_is_refused_with_its_message(
     assert refusal(node, "start", [text]) == (-5, message)
 
 
+# A draft function whose argument is the wrong size: bip32_descriptors
+# refuses the size, and Core's refusal of the function stands (ISS 2656).
+# `parse` is not asked first here: it raises the size message.
+WRONG_SIZE_DRAFT_REFUSALS = [
+    (
+        f"tr({X_ONLY},{{rawpkh({KEY}),wpkh({KEY})}})",
+        NOT_A_FUNCTION.format("rawpkh"),
+    ),
+    (
+        f"tr({X_ONLY},{{rawnode(00),wpkh({KEY})}})",
+        NOT_A_FUNCTION.format("rawnode"),
+    ),
+]
+
+
+@pytest.mark.parametrize(("text", "message"), WRONG_SIZE_DRAFT_REFUSALS)
+def test_a_draft_function_of_the_wrong_size_is_refused_with_core_s_message(
+    node: Node, text: str, message: str
+) -> None:
+    """The size is bip32_descriptors'; the refusal is Core's."""
+    with pytest.raises(RpcError) as caught:
+        scan(node, text)
+    assert (int(caught.value.code), caught.value.message) == (-5, message)
+    assert_secret_free(caught.value, [KEY])
+
+
 @pytest.mark.parametrize("text", DRAFT_CONTROLS)
 def test_what_both_read_is_scanned(node: Node, text: str) -> None:
     """raw() at top level, and a tree of known leaves, are not refused."""
