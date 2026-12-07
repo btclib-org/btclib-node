@@ -262,6 +262,26 @@ def test_a_callback_level_refusal_of_fuzz_process_message_is_not_accepted() -> N
     assert _parsed(spec, accepted) is None
 
 
+@pytest.mark.parametrize("seed", _seeds("fuzz_process_message"), ids=lambda p: p.stem)
+def test_a_fuzz_process_message_seed_selects_the_command_it_names(
+    seed: Path,
+) -> None:
+    """A seed's first octet selects the command its file stem names.
+
+    `fuzz.fuzz_process_message:dispatch` selects by `data[0]` over the
+    sorted commands `p2p.callbacks` dispatches, so a command added to
+    either table shifts every command sorted after it -- and a seed
+    whose payload the new command accepts stays green while seeding a
+    command other than the one its file name says (issue #2638). The
+    merged #2604 rewrote the twenty seeds its four new commands had
+    shifted, so this holds on current main; the test is what keeps the
+    next addition from shifting them again silently.
+    """
+    module = _load_fuzz_module("fuzz.fuzz_process_message")
+    data = seed.read_bytes()
+    assert module._TYPES[data[0] % len(module._TYPES)] == seed.stem
+
+
 def test_a_malformed_payload_is_refused() -> None:
     """The control on the tests above: acceptance can fail.
 
