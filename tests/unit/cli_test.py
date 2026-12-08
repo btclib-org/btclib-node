@@ -1213,6 +1213,11 @@ _OBJECT_NOT_STRING = "JSON value of type object is not of expected type string"
         ({"rpcauth": {}, "rpcwhitelist": 5}, _OBJECT_NOT_STRING),
         ({"rpcwhitelist": 5, "rpcwhitelistdefault": {}}, _NUMBER_NOT_STRING),
         ({"rpcwhitelist": {}, "rpcwhitelistdefault": 5}, _OBJECT_NOT_STRING),
+        ({"whitelistforcerelay": {}, "rpcauth": 5}, _OBJECT_NOT_STRING),
+        ({"whitelistforcerelay": {}, "rpcwhitelist": 5}, _OBJECT_NOT_STRING),
+        ({"whitelistforcerelay": {}, "rpcwhitelistdefault": 5}, _OBJECT_NOT_STRING),
+        ({"rpcpassword": {}, "rpcwhitelist": 5}, _OBJECT_NOT_STRING),
+        ({"rpcpassword": {}, "rpcwhitelistdefault": 5}, _OBJECT_NOT_STRING),
         ({"bantime": 2**63, "rpcauth": 5}, _NUMBER_NOT_STRING),
         ({"bantime": 2**63, "rpcwhitelist": 5}, _NUMBER_NOT_STRING),
         ({"bantime": 2**63, "rpcwhitelistdefault": 5}, _NUMBER_NOT_STRING),
@@ -1226,6 +1231,11 @@ _OBJECT_NOT_STRING = "JSON value of type object is not of expected type string"
         "rpcauth-before-rpcwhitelist-object",
         "rpcwhitelist-before-rpcwhitelistdefault-number",
         "rpcwhitelist-before-rpcwhitelistdefault-object",
+        "whitelistforcerelay-before-rpcauth",
+        "whitelistforcerelay-before-rpcwhitelist",
+        "whitelistforcerelay-before-rpcwhitelistdefault",
+        "rpcpassword-before-rpcwhitelist",
+        "rpcpassword-before-rpcwhitelistdefault",
         "rpcauth-before-bantime",
         "rpcwhitelist-before-bantime",
         "rpcwhitelistdefault-before-bantime",
@@ -1234,11 +1244,12 @@ _OBJECT_NOT_STRING = "JSON value of type object is not of expected type string"
 def test_build_config_reads_the_rpc_options_in_core_s_order(
     tmp_path: Path, settings: dict[str, object], refusal: str
 ) -> None:
-    """ISS 2584: of two type or range refusals, Core's first is the one raised.
+    """ISS 2584, ISS 2587: of two refusals, Core's first is raised.
 
-    The order is `-rpcallowip`, `-rpcservertimeout`, `-rpcauth`,
-    `-rpcwhitelist`, `-rpcwhitelistdefault`, then `-bantime`, as
-    `_after_lock` cites it from Core's source. Measured on `bitcoind`
+    The order is `-whitelistforcerelay`, `-rpcallowip`, `-rpcservertimeout`,
+    `-rpcpassword`, `-rpcauth`, `-rpcwhitelist`, `-rpcwhitelistdefault`,
+    then `-bantime`, as `_before_lock` and `_after_lock` cite it from
+    Core's source. Measured on `bitcoind`
     v32.1.0: started with each `settings.json` here, it refuses the start
     with the same message.
     """
@@ -1324,6 +1335,25 @@ def test_build_config_skips_rpc_options_when_server_is_off(
     assert config.rpc_auth == ()
     assert config.rpc_whitelist == {}
     assert config.rpc_whitelist_default is False
+
+
+def test_build_config_reads_whitelistforcerelay_when_server_is_off(
+    tmp_path: Path,
+) -> None:
+    """ISS 2587: `-server=0` does not skip `-whitelistforcerelay`.
+
+    `InitParameterInteraction` reads it before the lock, whatever `-server`
+    is, so a value `GetBoolArg` cannot read refuses the start even with
+    the server off, where the four RPC options above are not read at all.
+    """
+    (tmp_path / "regtest").mkdir()
+    (tmp_path / "regtest" / "settings.json").write_text(
+        '{"whitelistforcerelay": {}}', encoding="utf-8"
+    )
+    with pytest.raises(
+        ValueError, match=r"^JSON value of type object is not of expected type string$"
+    ):
+        _build(tmp_path, "-regtest", "-server=0")
 
 
 @pytest.mark.parametrize(
