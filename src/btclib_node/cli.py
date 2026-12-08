@@ -2798,6 +2798,11 @@ class _BeforeLock:
     prune: int
     mempool: _MempoolOptions
     directories: Config
+    # `-whitelistforcerelay`, as `InitParameterInteraction` reads it
+    # (`src/init.cpp:861`, at bitcoin/bitcoin@f0de87f040, the v32.1 tag):
+    # forcing relay from whitelisted hosts implies accepting relays from
+    # them, so it soft-sets `-whitelistrelay` on
+    whitelist_force_relay: bool
 
 
 def _resolve_listen(settings: _Settings, max_connections_arg: int) -> bool:
@@ -3002,8 +3007,8 @@ def _before_lock(argv: Sequence[str]) -> _BeforeLock:
     a `settings.json` `-maxconnections` number past an `int`, then a
     negative one, then its cap at `MAX_PEER_CONNECTIONS`, a `settings.json`
     `-rpcmaxconnections` number that is no `int`, then one below one, the
-    file descriptors `-maxconnections` is lowered to, `-debug`'s
-    categories, `-test`, `-testactivationheight` on mainnet (at
+    file descriptors `-maxconnections` is lowered to, `-whitelistforcerelay`,
+    `-debug`'s categories, `-test`, `-testactivationheight` on mainnet (at
     bitcoin/bitcoin@f0de87f040, the v32.1 tag), `-minimumchainwork`,
     `-assumevalid`, `-maxtipage` (the order `node::ApplyArgsManOptions`'s
     own chainstate-manager options are read in,
@@ -3076,6 +3081,14 @@ def _before_lock(argv: Sequence[str]) -> _BeforeLock:
         reindex_chainstate=bool(_get_int(settings, "prune"))
         and bool(_get_bool(settings, "reindex-chainstate")),
     )
+    # `InitParameterInteraction` reads `-whitelistforcerelay` after the
+    # `-bind`, `-whitebind` and `-listen` soft-sets the `directories`
+    # `Config` above reads, and before `-onlynet` (`src/init.cpp:861`,
+    # at bitcoin/bitcoin@f0de87f040, the v32.1 tag), so a value Core
+    # cannot read is refused before the lock, ahead of the `-rpcauth`,
+    # `-rpcwhitelist` and `-rpcwhitelistdefault` values `_after_lock`
+    # reads (ISS 2587)
+    whitelist_force_relay = bool(_get_bool(settings, "whitelistforcerelay"))
     debug, debug_categories, debug_exclude = _resolve_debug(settings)
     _check_test_options(settings, chain_name)
     # `IsArgSet`, so a negation is refused too and `settings.json` is
@@ -3113,6 +3126,7 @@ def _before_lock(argv: Sequence[str]) -> _BeforeLock:
         prune,
         mempool,
         directories,
+        whitelist_force_relay,
     )
 
 
@@ -3426,7 +3440,7 @@ def _after_lock(before: _BeforeLock) -> Config:  # sourcery skip: low-code-quali
         rpcallowip=rpcallowip,
         whitelist=_get_args(settings, "whitelist"),
         whitelist_relay=whitelist_relay,
-        whitelist_force_relay=bool(_get_bool(settings, "whitelistforcerelay")),
+        whitelist_force_relay=before.whitelist_force_relay,
         rpcservertimeout=rpcservertimeout,
         rpcmaxconnections=before.directories.rpcmaxconnections,
         allow_rpc=server is None or server,
