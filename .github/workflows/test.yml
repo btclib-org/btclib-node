@@ -47,42 +47,30 @@ name: test
 # own rule for a platform row -- a place in the gate only where waiting
 # for it costs less than the review does -- would put it in the gate,
 # two cells running as parallel jobs costing one more slot at the
-# ceiling and no extra wait (issue #387). That rule cannot be evaluated
-# while the row cannot install at all: `rocksdict`, this tree's own
-# store, publishes no `cp314t` wheel and no sdist (issue #723), so
-# `uv run` on the free-threaded interpreter fails at environment sync,
-# before a single test collects -- a wait with no bound to compare
-# against a review, rather than a short one. Building `rocksdict` from
-# its own repository instead is the alternative set aside: it is a Rust
-# crate over `rust-rocksdb`/`librocksdb-sys`, which compiles RocksDB's
-# own C++ source, so this job would need a Rust toolchain and a full
-# native RocksDB build, from nothing, on every run, to keep one
-# report-only cell green -- the opposite of the wheel-only design
-# `db.py`'s own docstring argues for this dependency. The pin does not
-# move for any of this: `3.14t` is not a second interpreter the package
-# claims to support, it is the one it already claims, run a second time
-# with the GIL off. Whether this tree's own code passes the suite that
-# way, at the same 100% floor, is asked the day the row can install,
-# which is when `free-threaded` joins `test-passed`'s own `needs:`
-# below. Until it installs, the cell stays a job of this file, run on
-# every pull request, rather than a weekly sentinel of its own, because
-# what decides that in section 10 of the organization's standard is the
-# clock and not the trigger: a job that fails at environment sync is
-# over in seconds, where the ten minutes of exploration `fuzz.yml`'s own
-# header declines to spend on a pull request are the sentinel's own work
-# -- and the day the row installs, it is this job, already on every pull
-# request, that says so.
+# ceiling and no extra wait (issue #387). The store's dependency,
+# `btclib-rocksdict`, publishes `cp314t` wheels, and `db.py`'s own
+# docstring says why this tree takes that fork of `rocksdict`. The pin
+# does not move for any of this: `3.14t` is not a second interpreter the
+# package claims to support, it is the one it already claims, run a
+# second time with the GIL off. Whether this tree's own code passes the
+# suite that way, at the same 100% floor, is what the cell reports, and
+# issue #746 is where `free-threaded` joins `test-passed`'s own `needs:`
+# below. The cell is a job of this file, run on every pull request,
+# rather than a weekly sentinel of its own, by the rule section 10 of
+# the organization's standard gives an interpreter axis: it runs in
+# parallel with the cells already gating, and it is the pinned
+# interpreter run a second time.
 #
-# **It says so without reddening the run.** A workflow run's own
-# conclusion aggregates every job in it, `needs:` or not, so a failure
-# this cell expects would conclude each push to `main` `failure` while
-# the gate is green, and a second red reason, such as a red
-# `windows-latest`, would change nothing a reader could see
-# (issue #737). The job's steps below branch on the sync instead: the
-# two known states are quiet, and the two that are news -- an installed
-# wheel that hands the GIL back, and a suite that genuinely fails
-# free-threaded -- fail the job and colour the run
-# (issue #747, issue #746).
+# **It reports without reddening the run where its environment does not
+# install.** A workflow run's own conclusion aggregates every job in it,
+# `needs:` or not, so a sync failure in this report-only cell would
+# conclude each push to `main` `failure` while the gate is green, and a
+# second red reason, such as a red `windows-latest`, would change
+# nothing a reader could see (issue #737). The job's steps below branch
+# on the sync instead: a sync that fails is quiet, a notice saying so,
+# and the two states that are news -- an installed wheel that hands the
+# GIL back, and a suite that genuinely fails free-threaded -- fail the
+# job and colour the run (issue #747, issue #746).
 #
 # What the design puts beside this file is a platform sentinel each for
 # what stays out of the gate: `os-macos.yml` runs this suite on Darwin,
@@ -291,10 +279,10 @@ jobs:
 
   # `3.14t`, the free-threaded build of the interpreter the job above
   # runs -- this file's own header has why it runs here and not in that
-  # job's matrix, and why it is not in `test-passed`'s own `needs:`
-  # below. `if` and `needs` otherwise match every other job here: a
-  # report nobody waits on still has no reason to run on a draft or a
-  # closed pull request
+  # job's matrix, and issue #746 is where it joins `test-passed`'s own
+  # `needs:` below. `if` and `needs` otherwise match every other job
+  # here: a report nobody waits on still has no reason to run on a draft
+  # or a closed pull request
   free-threaded:
     name: Run the suite free-threaded (3.14t), report-only
     if: >-
@@ -314,35 +302,34 @@ jobs:
         with:
           enable-cache: true
           python-version: "3.14t"
-      # in a step of its own, and tolerated, so that this cell's state
-      # while there is no `cp314t` wheel to install does not conclude
-      # the whole run `failure` while the gate below is green. This
-      # file's header says why a red run hides a second red reason
-      # (issue #747)
+      # in a step of its own, and tolerated, so that a sync that fails
+      # here does not conclude the whole run `failure` while the gate
+      # below is green. This file's header says why a red run hides a
+      # second red reason (issue #747)
       - name: Can the free-threaded environment install at all?
         id: sync
         continue-on-error: true
         run: >
           uv sync --locked --no-default-groups --group test
-      # a notice and not a warning: what deserves a warning is the
-      # day the row installs badly, which the step below raises. One
-      # line, a workflow annotation being a single line by
+      # a notice and not a warning: what deserves a warning is an
+      # environment that installs badly, which the step below raises.
+      # One line, a workflow annotation being a single line by
       # construction
-      - name: Report the missing wheel rather than reddening the run
+      - name: Report the failed sync rather than reddening the run
         if: steps.sync.outcome == 'failure'
         run: |
-          echo "::notice::no cp314t rocksdict wheel and no sdist: suite not run, issue #746"
-      # the day the row installs, `success` here would otherwise be
-      # taken for a free-threaded pass, and issue #746 measured that it
-      # would not be one: rocksdict builds for `3.14t` unmodified but
-      # declares a bare `#[pymodule]`, which PyO3 documents as
-      # `gil_used = true` for 0.23 through 0.27, so importing it hands
-      # the GIL back. `Node.worker_pool` reads `sys._is_gil_enabled()`
-      # at first use, after that import, so the whole suite would run
-      # the process-pool arm and report a free-threaded success it
-      # never measured. `import btclib_node` is what pulls rocksdict
-      # in -- `'rocksdict' in sys.modules` is `True` after it -- so
-      # this is the point the question can be asked at all
+          echo "::notice::the free-threaded environment did not install: suite not run, issue #746"
+      # `success` here would otherwise be taken for a free-threaded pass
+      # even where an extension hands the GIL back on import, as
+      # upstream `rocksdict`'s does (issue #746). `btclib-rocksdict`
+      # declares `#[pymodule(gil_used = false)]`, and this step checks
+      # that the import keeps the GIL off. `Node.worker_pool` reads
+      # `sys._is_gil_enabled()` at first use, after that import, so with
+      # the GIL back the whole suite would run the process-pool arm and
+      # report a free-threaded success it never measured.
+      # `import btclib_node` is what pulls rocksdict in --
+      # `'rocksdict' in sys.modules` is `True` after it -- so this is
+      # the point the question can be asked at all
       - name: Refuse a free-threaded report that got the GIL back
         if: steps.sync.outcome == 'success'
         run: |
@@ -362,9 +349,8 @@ jobs:
           '
       # coverage stays on, matching the `coverage` job above: the
       # measurement in issue #387 shows no per-build difference in what
-      # the floor requires, so this cell's own environment-sync failure
-      # is the whole of what distinguishes it from that job, not a
-      # weaker check written around it
+      # the floor requires, so this cell holds the same floor as that
+      # job rather than a weaker check written around it
       - name: Run the suite under coverage
         if: steps.sync.outcome == 'success'
         run: >

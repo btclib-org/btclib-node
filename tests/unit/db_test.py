@@ -14,6 +14,7 @@ corrupted.
 """
 
 import threading
+from importlib.metadata import packages_distributions
 from typing import TYPE_CHECKING
 
 import pytest
@@ -684,3 +685,13 @@ def test_scan_prefix_on_a_closed_store_raises(tmp_path: Path) -> None:
     store.close()
     with pytest.raises(StoreClosedError):
         store.scan_prefix(b"b-")
+
+
+def test_rocksdict_comes_from_the_fork_alone() -> None:
+    """ISS 2643: the `rocksdict` module comes from `btclib-rocksdict` alone.
+
+    `db.py`'s docstring says why the store takes that fork, and the
+    fork's own description says not to install it beside `rocksdict`:
+    both ship the same `rocksdict` package.
+    """
+    assert packages_distributions()["rocksdict"] == ["btclib-rocksdict"]

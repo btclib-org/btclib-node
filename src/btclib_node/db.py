@@ -35,11 +35,17 @@ spendable simply gone. `rocksdict` is used rather than `plyvel`,
 LevelDB's own Python binding, because `plyvel` is dead against this
 tree's `requires-python = ">=3.14"`: no cp314 wheel at all, one
 platform, last released 2024-01 (btclib-org/btclib-node#641).
-`rocksdict` ships cp314 wheels for macOS, Linux and `win_amd64`,
-`py.typed` plus a `.pyi`, current releases. What it does not ship is an
-sdist, on any of its releases, so a platform its wheel matrix does not
-carry, `win_arm64` among them, fails at resolution rather than building
-from source.
+
+The `rocksdict` module comes from `btclib-rocksdict`, a temporary fork
+that merges rocksdict/RocksDict#192 to rocksdict/RocksDict#197, among
+them the pull requests that build wheels for 3.15 and for the
+free-threaded build, and ends once a RocksDict release carries them
+(issue #2643). The fork's own description says not to install it beside
+`rocksdict`: both ship the same `rocksdict` package. It ships cp314 and
+cp314t wheels for macOS, Linux and `win_amd64`, `py.typed` plus a
+`.pyi`. What it does not ship is an sdist, so a platform its wheel
+matrix does not carry, `win_arm64` among them, fails at resolution
+rather than building from source.
 
 What is accepted in exchange, stated whole rather than left implicit: a
 compiled dependency, narrowing "wherever Python runs" to "wherever a

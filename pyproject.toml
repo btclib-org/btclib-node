@@ -130,7 +130,9 @@ dependencies = [
     # place (btclib-org/ecc#495). 2026.10.2 fixed GHSA-r5pw-9wrg-m3mj and
     # GHSA-m38m-987v-j55h.
     "ecc>=2026.11.11",
-    "rocksdict>=0.3.29",
+    # The store imports `rocksdict` from this fork of it, and
+    # `src/btclib_node/db.py`'s docstring says why (issue #2643).
+    "btclib-rocksdict>=0.3.29.1",
     # `rpc/errors.py` imports `RPCErrorCode` directly, so this is a
     # direct runtime dependency rather than the transitive arrival
     # btclib's own `[project.dependencies]` already brings in -- depend
@@ -162,11 +164,11 @@ keywords = [
     "script-interpreter",
     # rocksdb: a keyword is what somebody searches with, and the storage
     # layer is RocksDB (btclib-org/btclib-node#641), through
-    # `rocksdict` rather than a `leveldb`-named binding, which is the
-    # name PyPI's own listing for that dependency uses. The classifiers
-    # below are the other kind of claim -- each has to be true on the
-    # day it is read -- which is why the difference is worth naming here
-    # rather than left to look like an oversight
+    # `btclib-rocksdict` rather than a `leveldb`-named binding, which is
+    # the name PyPI's own listing for that dependency uses. The
+    # classifiers below are the other kind of claim -- each has to be
+    # true on the day it is read -- which is why the difference is worth
+    # naming here rather than left to look like an oversight
     "rocksdb",
 ]
 # What an index shows somebody deciding whether to install this, and
@@ -192,28 +194,25 @@ keywords = [
 # is not what would earn one: section 3 of btclib-org/.github declares
 # it where the merge gate exercises that build, a gate being what
 # refuses the landing that breaks it, and `test.yml`'s `free-threaded`
-# job sits outside `test-passed`'s `needs:` -- it reports. What it
-# reports is that the environment does not install: `rocksdict`
-# publishes no `cp314t` wheel and no sdist, so that job's sync step
-# fails, a `::notice::` says so and the suite step behind it is skipped
-# (issue #746). The classifier would promise a consumer of this package
-# a build nothing here runs. It belongs here once a job the merge gate
-# waits on runs the suite free-threaded; a place in those `needs:` is
-# not that condition, a job green with its suite step skipped refusing
-# no landing. `tests/interpreters_test.py` is what refuses the
-# classifier and the gate's own matrix coming apart.
+# job sits outside `test-passed`'s `needs:` -- it reports, and
+# issue #746 is where it joins them. The classifier would promise a
+# consumer of this package a build no gate runs. It belongs here once a
+# job the merge gate waits on runs the suite free-threaded; a place in
+# those `needs:` is not that condition, a job green with its suite step
+# skipped refusing no landing. `tests/interpreters_test.py` is what
+# refuses the classifier and the gate's own matrix coming apart.
 #
 # No `OS Independent` either, and two things argue against it. The first
 # is a dependency, and it takes the inventory to see which: what this
 # installs is btclib and what btclib pulls in, `btclib-secp256k1` and
 # `cffi` among them compiled rather than pure Python, and the store
-# itself pulls in one more such dependency, `rocksdict`
+# itself pulls in one more such dependency, `btclib-rocksdict`
 # (btclib-org/btclib-node#641) -- all three wheeled for macOS, Linux and
 # `win_amd64` alike, `btclib-secp256k1` and `cffi` carrying an sdist
-# besides. What `rocksdict` does not ship is an sdist, on any of its
-# releases, so `win_arm64`, which its wheel matrix does not reach, fails
-# at resolution rather than building from source: one architecture on
-# which a dependency makes the install fail outright. The second
+# besides. What `btclib-rocksdict` does not ship is an sdist, on any of
+# its releases, so `win_arm64`, which its wheel matrix does not reach,
+# fails at resolution rather than building from source: one architecture
+# on which a dependency makes the install fail outright. The second
 # argument is this package's own code, the comment below naming what in
 # it still branches by platform, and that one holds wherever the install
 # succeeds.
