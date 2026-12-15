@@ -22,6 +22,11 @@ To install, or upgrade:
 python -m pip install --upgrade btclib-node
 ```
 
+Where `rocksdict` is installed, as btclib-node 2026.11.14 installs it,
+run `python -m pip uninstall rocksdict` first: the store's
+`btclib-rocksdict` installs the same `rocksdict` module, and
+uninstalling `rocksdict` afterwards deletes that module.
+
 Python 3.14 or newer: `pyproject.toml`'s `requires-python` says so and
 says why, and pip refuses the wheel below it rather than installing
 something that will not import. `btclib-node` is the command this puts
