@@ -434,7 +434,7 @@ check = [
     # [build-system]'s own specifier, so the environment satisfies
     # `requires` by construction and the isolated fallback -- which needs
     # an index -- is never asked for
-    "uv_build>=0.12.0,<0.14",
+    "uv_build>=0.12.0,<0.15",
 ]
 dev = [
     { include-group = "test" },
@@ -480,7 +480,7 @@ required-version = ">=0.13.4"
 # where uv's versioning policy puts a breaking change, this backend
 # releasing with uv and versioned by it. btclib-org/.github#118 is where
 # this backend is chosen for a pure-Python project
-requires = ["uv_build>=0.12.0,<0.14"]
+requires = ["uv_build>=0.12.0,<0.15"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
